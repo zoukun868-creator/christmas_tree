@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>HMT圣诞快乐！</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000; /* 加载前显示黑色 */
+        }
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-family: sans-serif;
+            font-size: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div id="loading">正在布置雪景和圣诞树...</div>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        let scene, camera, renderer, controls;
+        let lightsMaterial, snowMaterial;
+        let clock = new THREE.Clock();
+
+        init();
+        animate();
+
+        function init() {
+            const container = document.createElement('div');
+            document.body.appendChild(container);
+
+            // --- 场景与相机 ---
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x0a1a33, 0.015); // 深蓝色雾气，营造夜晚氛围
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            // 设置相机初始位置，稍微仰视大树
+            camera.position.set(0, 15, 40); 
+            camera.lookAt(0, 10, 0);
+
+            // --- 渲染器 ---
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setClearColor(scene.fog.color);
+            container.appendChild(renderer.domElement);
+            
+            // 移除加载提示
+            document.getElementById('loading').style.display = 'none';
+
+            // --- 控制器 (允许用户拖动查看) ---
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxPolarAngle = Math.PI / 2 - 0.05; // 防止视角钻到地底下
+            controls.minDistance = 20;
+            controls.maxDistance = 100;
+
+            // --- 环境光 ---
+            const ambientLight = new THREE.AmbientLight(0x444444);
+            scene.add(ambientLight);
+            const dirLight = new THREE.DirectionalLight(0xffeedd, 0.8);
+            dirLight.position.set(10, 50, 20);
+            scene.add(dirLight);
+
+            // =========================================
+            // 1. 创建雪地
+            // =========================================
+            const groundGeo = new THREE.PlaneGeometry(200, 200);
+            const groundMat = new THREE.MeshPhongMaterial({ 
+                color: 0xffffff, 
+                shininess: 10,
+                specular: 0x111111
+            });
+            const ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2;
+            scene.add(ground);
+
+            // =========================================
+            // 2. 创建巨大的圣诞树
+            // =========================================
+            createChristmasTree();
+
+            // =========================================
+            // 3. 创建雪地上的文字 "HMT圣诞快乐！"
+            // =========================================
+            createSnowText();
+
+            // =========================================
+            // 4. 创建飘雪效果
+            // =========================================
+            createFallingSnow();
+            
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // --- 创建圣诞树函数 ---
+        function createChristmasTree() {
+            const treeGroup = new THREE.Group();
+            
+            // 树干
+            const trunkGeo = new THREE.CylinderGeometry(1.5, 2, 6, 16);
+            const trunkMat = new THREE.MeshLambertMaterial({ color: 0x4d2926 }); // 棕色
+            const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+            trunk.position.y = 3;
+            treeGroup.add(trunk);
+
+            // 树叶 (堆叠的圆锥体)
+            const leafColors = [0x0f5f13, 0x147a18, 0x1a961e]; // 不同深浅的绿色
+            const levels = 5;
+            let currentHeight = 6;
+            let currentRadius = 12;
+
+            for (let i = 0; i < levels; i++) {
+                const height = 7 - i * 0.8; // 越往上越矮
+                const coneGeo = new THREE.ConeGeometry(currentRadius, height, 32);
+                const coneMat = new THREE.MeshLambertMaterial({ color: leafColors[i % 3] });
+                const cone = new THREE.Mesh(coneGeo, coneMat);
+                cone.position.y = currentHeight + height / 2;
+                treeGroup.add(cone);
+
+                // 添加氛围灯 (沿着圆锥体表面)
+                createLightsForCone(currentRadius, height, currentHeight, i);
+
+                currentHeight += height * 0.7; // 堆叠高度
+                currentRadius *= 0.75; // 越往上越细
+            }
+
+             // 顶部星星
+            const starGeo = new THREE.OctahedronGeometry(1.5, 0);
+            const starMat = new THREE.MeshBasicMaterial({ color: 0xffd700 }); // 金色
+            const star = new THREE.Mesh(starGeo, starMat);
+            star.position.y = currentHeight + 1;
+            treeGroup.add(star);
+            
+            // 点光源照亮星星和顶部
+            const starLight = new THREE.PointLight(0xffd700, 2, 20);
+            starLight.position.set(0, currentHeight + 2, 0);
+            scene.add(starLight);
+
+            scene.add(treeGroup);
+        }
+
+         // --- 为每一层树叶创建氛围灯 ---
+        function createLightsForCone(radius, height, baseHeight, levelIndex) {
+            const particleCount = 150 - levelIndex * 25; // 越往上灯越少
+            const geometry = new THREE.BufferGeometry();
+            const positions = [];
+            const colors = [];
+            const sizes = [];
+
+            const colorPalette = [
+                new THREE.Color(1, 0.2, 0.2), // 红
+                new THREE.Color(1, 0.9, 0.2), // 黄
+                new THREE.Color(0.2, 1, 0.2), // 绿
+                new THREE.Color(0.2, 0.5, 1)  // 蓝
+            ];
+
+            for (let i = 0; i < particleCount; i++) {
+                // 随机角度和高度比例
+                const angle = (i / particleCount) * Math.PI * 2 * (levelIndex + 2) + Math.random();
+                const heightRatio = Math.random(); // 0 到 1 之间
+
+                // 计算圆锥表面上的点
+                // 半径随着高度增加而减小
+                const currentRad = radius * (1 - heightRatio);
+                const x = Math.cos(angle) * currentRad;
+                const y = baseHeight + height * heightRatio;
+                const z = Math.sin(angle) * currentRad;
+
+                positions.push(x, y, z);
+
+                // 随机颜色
+                const color = colorPalette[Math.floor(Math.random() * colorPalette.length)];
+                colors.push(color.r, color.g, color.b);
+                
+                // 随机初始大小
+                sizes.push(Math.random() * 0.5 + 0.5);
+            }
+
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geometry.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1));
+
+            // 使用自定义着色器材质来实现闪烁效果
+            lightsMaterial = new THREE.PointsMaterial({
+                size: 0.8,
+                vertexColors: true,
+                map: createLightTexture(), // 创建一个圆形光点纹理
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                transparent: true
+            });
+            
+            // 保存原始大小以便动画使用
+            geometry.userData.baseSizes = sizes;
+
+            const particleSystem = new THREE.Points(geometry, lightsMaterial);
+            scene.add(particleSystem);
+            
+            // 将灯光系统存入数组以便后续动画
+            if (!window.lightSystems) window.lightSystems = [];
+            window.lightSystems.push(particleSystem);
+        }
+        
+        // 创建圆形光点纹理的辅助函数
+        function createLightTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 32;
+            canvas.height = 32;
+            const ctx = canvas.getContext('2d');
+            const gradient = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+            gradient.addColorStop(0, 'rgba(255,255,255,1)');
+            gradient.addColorStop(0.3, 'rgba(255,255,255,0.6)');
+            gradient.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, 32, 32);
+            const texture = new THREE.CanvasTexture(canvas);
+            return texture;
+        }
+
+        // --- 创建雪地文字 ---
+        function createSnowText() {
+            // 1. 使用 2D Canvas 绘制文字贴图
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 256;
+            const context = canvas.getContext('2d');
+            
+            // 背景透明
+            context.fillStyle = 'rgba(0,0,0,0)';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 文字样式
+            context.font = 'bold 100px "Microsoft YaHei", sans-serif';
+            context.textAlign = 'center';
+            context.textBaseline = 'middle';
+            
+            // 文字阴影 (模拟雪地凹陷感)
+            context.shadowColor = 'rgba(0, 0, 0, 0.3)';
+            context.shadowBlur = 15;
+            context.shadowOffsetX = 5;
+            context.shadowOffsetY = 5;
+            
+            // 文字颜色 (带一点冰蓝色的白色)
+            context.fillStyle = '#eaf6ff';
+            context.fillText("HMT圣诞快乐！", canvas.width / 2, canvas.height / 2);
+
+            // 2. 创建材质和平面
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.minFilter = THREE.LinearFilter;
+            
+            const textGeo = new THREE.PlaneGeometry(30, 7.5); // 宽度和高度比例要匹配 canvas
+            const textMat = new THREE.MeshBasicMaterial({ 
+                map: texture, 
+                transparent: true, 
+                opacity: 0.9
+            });
+            const textMesh = new THREE.Mesh(textGeo, textMat);
+            
+            // 3. 放置在雪地上 (旋转平放，并稍微抬高一点点防止重叠闪烁)
+            textMesh.rotation.x = -Math.PI / 2;
+            textMesh.position.set(0, 0.1, 20); // 放在树的前方 Z=20 的位置
+            
+            scene.add(textMesh);
+        }
+        
+        // --- 创建飘雪 ---
+        function createFallingSnow() {
+            const geo = new THREE.BufferGeometry();
+            const vertices = [];
+            for (let i = 0; i < 2000; i++) {
+                vertices.push(
+                    Math.random() * 200 - 100, // x
+                    Math.random() * 100,       // y
+                    Math.random() * 200 - 100  // z
+                );
+            }
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            snowMaterial = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 0.5,
+                map: createLightTexture(), // 复用光点纹理，看起来更柔和
+                blending: THREE.AdditiveBlending,
+                transparent: true,
+                opacity: 0.6,
+                depthWrite: false
+            });
+            const snow = new THREE.Points(geo, snowMaterial);
+            scene.add(snow);
+            window.snowSystem = snow;
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- 动画循环 ---
+        function animate() {
+            requestAnimationFrame(animate);
+            const elapsedTime = clock.getElapsedTime();
+
+            controls.update(); // 更新控制器
+
+            // 1. 氛围灯闪烁动画
+            if (window.lightSystems) {
+                window.lightSystems.forEach(system => {
+                    const sizes = system.geometry.attributes.size.array;
+                    const baseSizes = system.geometry.userData.baseSizes;
+                    for (let i = 0; i < sizes.length; i++) {
+                        // 利用 sin 函数创造呼吸灯效果，每个灯有不同的相位偏移
+                        const flicker = Math.sin(elapsedTime * 3 + i) * 0.3 + 0.7; 
+                        sizes[i] = baseSizes[i] * flicker;
+                    }
+                    system.geometry.attributes.size.needsUpdate = true;
+                });
+            }
+            
+            // 2. 飘雪动画
+            if (window.snowSystem) {
+                const positions = window.snowSystem.geometry.attributes.position.array;
+                for(let i = 0; i < positions.length; i+=3) {
+                    positions[i+1] -= 0.1; // 向下移动 Y 轴
+                    // 如果掉到地面以下，重置到顶部
+                    if (positions[i+1] < 0) {
+                        positions[i+1] = 100;
+                    }
+                }
+                window.snowSystem.geometry.attributes.position.needsUpdate = true;
+                // 缓慢旋转雪花整体
+                window.snowSystem.rotation.y += 0.001;
+            }
+
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
